@@ -30,3 +30,9 @@ function check_password($pw, $hash) {
 }
 function valid_date($d) { $x = DateTime::createFromFormat('Y-m-d', $d); return $x && $x->format('Y-m-d') === $d; }
 function is_weekday($d) { return date('N', strtotime($d)) < 6; }
+function clinic_slots() {
+    $slots = [];
+    for ($m = 8 * 60; $m < 13 * 60; $m += 30) $slots[sprintf('%02d:%02d', intdiv($m, 60), $m % 60)] = date('g:i A', mktime(intdiv($m, 60), $m % 60));
+    return $slots;
+}
+function show_time($t) { return $t ? date('g:i A', strtotime($t)) : '-'; }
