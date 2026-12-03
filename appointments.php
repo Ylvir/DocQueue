@@ -4,6 +4,7 @@ require 'includes/auth.php'; require 'includes/layout.php';
 require_login();
 $u = user(); $err = '';
 $reasons = rows($conn, "SELECT reason_id, reason_name FROM visit_reasons ORDER BY reason_id");
+$slots = clinic_slots();
 // DELETE: staff can delete any booking, a student can only cancel their own upcoming booking
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete'])) {
     if ($u['role'] === 'admin') {
@@ -18,39 +19,114 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete'])) {
     redirect('appointments.php');
 }
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $u['role'] === 'student') {
-    $date = $_POST['appointment_date'] ?? ''; $rid = (int)($_POST['reason_id'] ?? 0);
+    $date = $_POST['appointment_date'] ?? ''; $rid = (int)($_POST['reason_id'] ?? 0); $time = $_POST['appointment_time'] ?? '';
     if (!valid_date($date) || $date < date('Y-m-d')) $err = 'Pick a valid date from today onward.';
     elseif (!is_weekday($date)) $err = 'The clinic is closed on weekends.';
+    elseif (!isset($slots[$time])) $err = 'Choose a time for your visit.';
     elseif (!in_array($rid, array_column($reasons, 'reason_id'))) $err = 'Choose a reason for your visit.';
+    elseif (count_of($conn, "SELECT COUNT(*) FROM appointments WHERE user_id = ? AND appointment_date = ?", 'is', [$u['id'], $date]) > 0) $err = 'You already have a visit on that day.';
+    elseif (count_of($conn, "SELECT COUNT(*) FROM appointments WHERE appointment_date = ? AND appointment_time = ?", 'ss', [$date, $time . ':00']) > 0) $err = 'That time is already booked. Please pick another.';
     else {
-        $next = count_of($conn, "SELECT COALESCE(MAX(queue_number), 0) + 1 FROM appointments WHERE appointment_date = ?", 's', [$date]);
-        if ($next > 10) $err = 'That day is fully booked. Please pick another day.';
-        else try {
-            $s = $conn->prepare("INSERT INTO appointments (user_id, reason_id, appointment_date, queue_number) VALUES (?, ?, ?, ?)");
-            $s->bind_param('iisi', $u['id'], $rid, $date, $next);
+        $queue = array_search($time, array_keys($slots)) + 1; $at = $time . ':00';
+        try {
+            $s = $conn->prepare("INSERT INTO appointments (user_id, reason_id, appointment_date, appointment_time, queue_number) VALUES (?, ?, ?, ?, ?)");
+            $s->bind_param('iissi', $u['id'], $rid, $date, $at, $queue);
             $s->execute();
-            flash("Visit booked. Your queue number is $next.");
+            flash("Visit booked for {$slots[$time]}. Your queue number is $queue.");
             redirect('appointments.php');
-        } catch (mysqli_sql_exception $ex) { $err = 'You already have a visit on that day.'; }
+        } catch (mysqli_sql_exception $ex) { $err = 'That time was just taken. Please pick another.'; }
     }
 }
-$sql = "SELECT a.appointment_id, a.appointment_date, a.queue_number, a.status, r.reason_name, u.full_name FROM appointments a
+$booked = []; $mine = [];
+if ($u['role'] === 'student') {
+    foreach (rows($conn, "SELECT user_id, appointment_date, appointment_time FROM appointments WHERE appointment_date >= CURDATE()") as $b) {
+        $booked[$b['appointment_date']][] = substr((string)$b['appointment_time'], 0, 5);
+        if ((int)$b['user_id'] === $u['id']) $mine[] = $b['appointment_date'];
+    }
+}
+$sql = "SELECT a.appointment_id, a.appointment_date, a.appointment_time, a.queue_number, a.status, r.reason_name, u.full_name FROM appointments a
         JOIN visit_reasons r ON r.reason_id = a.reason_id JOIN users u ON u.user_id = a.user_id ";
 $list = $u['role'] === 'admin'
-    ? rows($conn, $sql . "WHERE a.appointment_date >= CURDATE() ORDER BY a.appointment_date, a.queue_number")
-    : rows($conn, $sql . "WHERE a.user_id = ? ORDER BY a.appointment_date DESC", 'i', [$u['id']]);
+    ? rows($conn, $sql . "WHERE a.appointment_date >= CURDATE() ORDER BY a.appointment_date, a.appointment_time")
+    : rows($conn, $sql . "WHERE a.user_id = ? ORDER BY a.appointment_date DESC, a.appointment_time", 'i', [$u['id']]);
 page_start('Appointments'); ?>
-<section class="wrap"><h2>Appointments</h2><div class="split">
+<section class="wrap"><h2>Appointments</h2>
 <?php if ($u['role'] === 'student'): ?>
-<form class="card" method="post"><h3>Book a visit</h3>
-<label for="appointment_date">Date</label><input type="date" id="appointment_date" name="appointment_date" min="<?= date('Y-m-d') ?>" value="<?= e($_POST['appointment_date'] ?? '') ?>">
+<form class="card" method="post"><h3>Book a visit</h3><div class="bookGrid"><div>
+<div class="calHead"><button type="button" id="prevMonth" aria-label="Previous month">&lsaquo;</button><h3 id="monthName"></h3><button type="button" id="nextMonth" aria-label="Next month">&rsaquo;</button></div>
+<div class="week"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
+<div class="grid" id="grid"></div>
+<div class="legend"><span><i class="open"></i>Open</span><span><i class="full"></i>Full</span><span><i class="closed"></i>Closed</span><span><i class="mine"></i>Your visit</span></div>
+<p class="hint">Each dot is one of the 10 time slots in a day. A red dot means that time is already booked.</p></div>
+<div><p>Selected date</p><p class="big" id="pickedLabel"></p>
+<input type="hidden" id="appointment_date" name="appointment_date" value="<?= e($_POST['appointment_date'] ?? '') ?>">
+<label for="appointment_time">Time</label><select id="appointment_time" name="appointment_time"></select>
 <label for="reason_id">Reason for visit</label><select id="reason_id" name="reason_id"><option value="">Choose...</option>
-<?php foreach ($reasons as $r): ?><option value="<?= $r['reason_id'] ?>"><?= e($r['reason_name']) ?></option><?php endforeach; ?></select>
-<p class="error"><?= e($err) ?></p><button class="btn" type="submit">Book this day</button></form>
+<?php foreach ($reasons as $r): ?><option value="<?= $r['reason_id'] ?>"<?= (int)($_POST['reason_id'] ?? 0) === (int)$r['reason_id'] ? ' selected' : '' ?>><?= e($r['reason_name']) ?></option><?php endforeach; ?></select>
+<p class="error"><?= e($err) ?></p><button class="btn" type="submit">Book this visit</button></div></div></form>
 <?php endif; ?>
 <div class="card"><h3><?= $u['role'] === 'admin' ? 'Upcoming bookings' : 'My appointments' ?></h3>
-<?php if ($list): ?><table><tr><th>Date</th><?= $u['role'] === 'admin' ? '<th>Student</th>' : '' ?><th>Reason</th><th>Queue</th><th>Status</th><th></th></tr>
+<?php if ($list): ?><table><tr><th>Date</th><th>Time</th><?= $u['role'] === 'admin' ? '<th>Student</th>' : '' ?><th>Reason</th><th>Queue</th><th>Status</th><th></th></tr>
 <?php foreach ($list as $a): $st = ($a['status'] === 'Upcoming' && $a['appointment_date'] < date('Y-m-d')) ? 'Completed' : $a['status']; ?>
-<tr><td><?= date('M j, Y', strtotime($a['appointment_date'])) ?></td><?= $u['role'] === 'admin' ? '<td>' . e($a['full_name']) . '</td>' : '' ?><td><?= e($a['reason_name']) ?></td><td><?= $a['queue_number'] ?></td><td><?= $st ?></td><td><?php if ($u['role'] === 'admin' || $a['appointment_date'] >= date('Y-m-d')): ?><form method="post" onsubmit="return confirm('<?= $u['role'] === 'admin' ? 'Delete' : 'Cancel' ?> this appointment?')"><input type="hidden" name="delete" value="<?= $a['appointment_id'] ?>"><button class="btn ghost" type="submit"><?= $u['role'] === 'admin' ? 'Delete' : 'Cancel' ?></button></form><?php endif; ?></td></tr>
-<?php endforeach; ?></table><?php else: ?><p>No appointments yet.</p><?php endif; ?></div></div></section>
+<tr><td><?= date('M j, Y', strtotime($a['appointment_date'])) ?></td><td><?= show_time($a['appointment_time']) ?></td><?= $u['role'] === 'admin' ? '<td>' . e($a['full_name']) . '</td>' : '' ?><td><?= e($a['reason_name']) ?></td><td><?= $a['queue_number'] ?></td><td><?= $st ?></td><td><?php if ($u['role'] === 'admin' || $a['appointment_date'] >= date('Y-m-d')): ?><form method="post" onsubmit="return confirm('<?= $u['role'] === 'admin' ? 'Delete' : 'Cancel' ?> this appointment?')"><input type="hidden" name="delete" value="<?= $a['appointment_id'] ?>"><button class="btn ghost" type="submit"><?= $u['role'] === 'admin' ? 'Delete' : 'Cancel' ?></button></form><?php endif; ?></td></tr>
+<?php endforeach; ?></table><?php else: ?><p>No appointments yet.</p><?php endif; ?></div></section>
+<?php if ($u['role'] === 'student'): ?>
+<script>
+const booked = <?= json_encode($booked) ?>, mine = <?= json_encode($mine) ?>, slots = <?= json_encode($slots) ?>;
+const total = Object.keys(slots).length;
+const today = new Date(); today.setHours(0, 0, 0, 0);
+const dateInput = document.getElementById('appointment_date'), timeSelect = document.getElementById('appointment_time');
+const grid = document.getElementById('grid'), monthTitle = document.getElementById('monthName'), pickedLabel = document.getElementById('pickedLabel');
+const prevBtn = document.getElementById('prevMonth'), nextBtn = document.getElementById('nextMonth');
+let picked = dateInput.value, chosenTime = <?= json_encode($_POST['appointment_time'] ?? '') ?>;
+let shown = picked ? new Date(picked + 'T00:00:00') : today;
+shown = new Date(shown.getFullYear(), shown.getMonth(), 1);
+const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+
+function showPicked() {
+  pickedLabel.textContent = picked ? new Date(picked + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : 'None yet';
+}
+function fillTimes() {
+  const taken = booked[picked] || [];
+  let html = '<option value="">' + (picked ? 'Choose...' : 'Pick a date first') + '</option>';
+  if (picked) for (const k in slots) {
+    const t = taken.includes(k);
+    html += '<option value="' + k + '"' + (t ? ' disabled' : '') + '>' + slots[k] + (t ? ' (booked)' : '') + '</option>';
+  }
+  timeSelect.innerHTML = html;
+  timeSelect.disabled = !picked;
+  if (chosenTime && !taken.includes(chosenTime)) timeSelect.value = chosenTime;
+}
+function draw() {
+  const y = shown.getFullYear(), m = shown.getMonth();
+  monthTitle.textContent = shown.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+  prevBtn.disabled = y === today.getFullYear() && m === today.getMonth();
+  let html = '<div></div>'.repeat(new Date(y, m, 1).getDay());
+  for (let d = 1; d <= new Date(y, m + 1, 0).getDate(); d++) {
+    const dt = new Date(y, m, d), key = iso(dt), n = (booked[key] || []).length, dow = dt.getDay();
+    const closed = dow === 0 || dow === 6 || dt < today, own = mine.includes(key), full = n >= total;
+    let cls = 'day', note = (total - n) + ' left';
+    if (closed) { cls += ' closed'; note = 'Closed'; }
+    else if (full) { cls += ' full'; note = 'Full'; }
+    else cls += ' open';
+    if (own) { cls += ' mine'; note = 'Yours'; }
+    if (key === picked) cls += ' picked';
+    let dots = '';
+    for (let i = 0; i < total; i++) dots += '<span' + (i < n ? ' class="on"' : '') + '></span>';
+    html += '<button type="button" class="' + cls + '" data-day="' + key + '"' + (closed || full || own ? ' disabled' : '') + '><b>' + d + '</b><span class="dots">' + dots + '</span><small>' + note + '</small></button>';
+  }
+  grid.innerHTML = html;
+}
+grid.onclick = e => {
+  const b = e.target.closest('.day');
+  if (!b || b.disabled) return;
+  picked = b.dataset.day; dateInput.value = picked; chosenTime = '';
+  showPicked(); fillTimes(); draw();
+};
+timeSelect.onchange = () => chosenTime = timeSelect.value;
+prevBtn.onclick = () => { shown = new Date(shown.getFullYear(), shown.getMonth() - 1, 1); draw(); };
+nextBtn.onclick = () => { shown = new Date(shown.getFullYear(), shown.getMonth() + 1, 1); draw(); };
+showPicked(); fillTimes(); draw();
+</script>
+<?php endif; ?>
 <?php page_end();

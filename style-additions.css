@@ -1,0 +1,30 @@
+
+/* popups, booking calendar, medicine autofill, dashboard tables */
+.modal{border:0;border-radius:8px;padding:1.5rem;width:min(420px,92%);color:var(--ink);box-shadow:0 10px 40px rgba(0,0,0,.3)}
+.modal::backdrop{background:rgba(18,72,42,.55)}
+.modal h3{color:var(--dark)}
+.modal form{margin:0}
+.modalActions{display:flex;gap:.75rem;justify-content:flex-end;margin-top:1rem}
+
+.bookGrid{display:grid;grid-template-columns:1.4fr 1fr;gap:1.5rem;align-items:start}
+.day:disabled{cursor:not-allowed}
+.calHead button:disabled{opacity:.4;cursor:not-allowed}
+.dots{display:flex;flex-wrap:wrap;justify-content:center;gap:2px;width:33px;margin:2px 0}
+.dots span{width:5px;height:5px;border-radius:50%;background:#c3cfc5}
+.dots span.on{background:var(--red)}
+.day.mine .dots span.on{background:var(--ink)}
+
+.split.side{grid-template-columns:1fr 2fr}
+.split.even{grid-template-columns:1fr 1fr}
+.graph{width:45%}
+.graph .bar{margin:0}
+.rx{padding:.25rem .75rem;margin-bottom:1rem}
+
+.suggestWrap{position:relative;display:flow-root}
+.suggest{position:absolute;left:0;right:0;top:calc(100% - .75rem);z-index:4;background:#fff;border:1px solid #a9b8ac;border-radius:4px;box-shadow:0 4px 12px rgba(0,0,0,.15)}
+.suggest button{display:block;width:100%;text-align:left;background:#fff;border:0;padding:.5rem .6rem;font:inherit;cursor:pointer}
+.suggest button:hover{background:#eef3ee}
+
+@media (max-width:800px){
+  .bookGrid,.split.side,.split.even{grid-template-columns:1fr}
+}
