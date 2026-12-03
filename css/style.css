@@ -1,0 +1,127 @@
+/* DocQueue styles - colors taken from the CHMSU seal */
+:root{
+  --green:#1d6a38;
+  --dark:#12482a;
+  --gold:#f0b323;
+  --red:#b8322a;
+  --paper:#f4f7f3;
+  --ink:#1c2b21;
+  --line:#d6e0d7;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+body{margin:0;font-family:'Source Sans 3',system-ui,sans-serif;color:var(--ink);background:var(--paper);line-height:1.5}
+h1,h2,h3{font-family:Merriweather,Georgia,serif;margin:0 0 .5rem}
+h2{font-size:1.5rem;color:var(--dark)}
+h3{font-size:1.1rem}
+
+/* top part */
+.topbar{display:flex;align-items:center;gap:1rem;padding:.75rem 1.5rem;background:#fff;border-bottom:4px solid var(--gold)}
+.logo{width:64px;height:64px}
+.brand b{display:block;font-family:Merriweather,Georgia,serif;font-size:1.15rem;color:var(--dark)}
+.brand span{font-size:.95rem;color:#55665a}
+.who{margin-left:auto;display:flex;align-items:center;gap:.75rem;font-weight:600}
+.who button{background:#fff;border:1px solid var(--green);color:var(--green);padding:.4rem .9rem;border-radius:4px;font:inherit;font-weight:600;cursor:pointer}
+.who button:hover{background:var(--green);color:#fff}
+
+/* green menu */
+.menu{background:var(--green);display:flex;align-items:center;gap:1rem;padding:0 1.5rem;flex-wrap:wrap}
+.logoText{font-family:Merriweather,Georgia,serif;color:var(--gold);font-weight:700;padding:.8rem 0;margin-right:1rem}
+.menu button{background:none;border:0;color:#fff;font:inherit;font-weight:600;padding:.9rem 1rem;cursor:pointer;border-bottom:3px solid transparent}
+.menu button:hover{background:var(--dark)}
+.menu button.on{border-bottom-color:var(--gold)}
+
+/* login page */
+.login{display:grid;grid-template-columns:1.2fr 1fr;min-height:70vh}
+.loginLeft{background:var(--dark);color:#fff;padding:3rem;display:flex;flex-direction:column;justify-content:center}
+.loginLeft h1{font-size:3rem;color:var(--gold)}
+.loginLeft p{max-width:30rem;font-size:1.1rem}
+.preview{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:1.5rem}
+.chip{background:#fff;color:var(--ink);padding:.6rem .5rem;border-radius:6px;text-align:center;min-width:80px;border-top:5px solid var(--green)}
+.chip.full{border-top-color:var(--red)}
+.chip b{display:block}
+.chip small{display:block;font-size:.72rem}
+.loginBox{margin:auto;width:min(380px,90%)}
+
+/* general stuff */
+.wrap{max-width:1000px;margin:0 auto;padding:1.5rem}
+.card{background:#fff;border:1px solid var(--line);border-radius:6px;padding:1.25rem;margin-bottom:1rem}
+.split{display:grid;grid-template-columns:1.6fr 1fr;gap:1rem;align-items:start}
+label{font-weight:600}
+input,select{width:100%;padding:.6rem;border:1px solid #a9b8ac;border-radius:4px;font:inherit;margin:.25rem 0 .75rem}
+.btn{background:var(--green);color:#fff;border:0;padding:.65rem 1.2rem;border-radius:4px;font:inherit;font-weight:700;cursor:pointer}
+.btn:hover{background:var(--dark)}
+.btn.ghost{background:#fff;color:var(--red);border:1px solid var(--red)}
+.btn.ghost:hover{background:var(--red);color:#fff}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.error{color:var(--red);min-height:1.3rem;margin:0 0 .5rem}
+.hint{font-size:.9rem;color:#55665a}
+.big{font-family:Merriweather,Georgia,serif;font-size:1.3rem;margin:.25rem 0;color:var(--dark)}
+
+/* calendar */
+.calHead{display:flex;justify-content:space-between;align-items:center;margin-bottom:.5rem}
+.calHead h3{margin:0}
+.calHead button{border:1px solid var(--line);background:#fff;width:36px;height:36px;font-size:1.3rem;border-radius:4px;cursor:pointer}
+.week,.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.week span{text-align:center;font-weight:600;font-size:.85rem;color:#55665a}
+.day{display:flex;flex-direction:column;align-items:center;gap:1px;padding:.35rem .1rem;min-height:74px;border:1px solid var(--line);border-radius:4px;font:inherit;background:#fff;color:inherit}
+.day b{font-size:1rem}
+.day em{font-style:normal;font-size:.8rem;font-weight:600}
+.day small{font-size:.68rem}
+.day.open{background:#e4f3e7;border-color:#8cc79a;cursor:pointer}
+.day.full{background:#f9e0de;border-color:#e0a09b;color:var(--red);cursor:pointer}
+.day.closed{background:#eceeec;color:#8a958d}
+.day.mine{background:var(--gold);border-color:#c48f0a;color:var(--ink)}
+.day.picked{outline:3px solid var(--dark)}
+.legend{display:flex;gap:1rem;flex-wrap:wrap;margin-top:1rem;font-size:.9rem}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:.3rem;vertical-align:-2px}
+i.open{background:#8cc79a}
+i.full{background:#e0a09b}
+i.closed{background:#cfd4d0}
+i.mine{background:var(--gold)}
+
+/* side panel */
+.bar{height:10px;background:#e5ebe6;border-radius:5px;overflow:hidden;margin-bottom:.75rem}
+.bar div{height:100%;background:var(--green)}
+.note.full{color:var(--red);font-weight:600}
+.note.open{color:var(--green);font-weight:600}
+
+/* tables + prescriptions */
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:.55rem;border-bottom:1px solid var(--line)}
+th{background:#eef3ee}
+.rx{border-left:6px solid var(--gold)}
+.rx small{color:#55665a}
+
+.toast{position:fixed;bottom:1.5rem;left:50%;transform:translateX(-50%);background:var(--dark);color:#fff;padding:.7rem 1.2rem;border-radius:4px;z-index:5}
+footer{background:var(--dark);color:#cfe3d4;text-align:center;padding:1rem;font-size:.9rem;margin-top:2rem}
+
+/* small screens */
+@media (max-width:800px){
+  .login,.split{grid-template-columns:1fr}
+  .loginLeft{padding:2rem 1.5rem}
+  .day small{display:none}
+  .day{min-height:56px}
+  .brand span{display:none}
+  .topbar{padding:.6rem 1rem}
+  .menu{padding:0 .5rem}
+}
+
+/* extra styles for the multi-page PHP version */
+a{color:var(--green)}
+.btn{display:inline-block;text-decoration:none;text-align:center}
+.btn.alt{background:var(--gold);color:var(--ink)}
+.menu a{color:#fff;font-weight:600;padding:.9rem 1rem;text-decoration:none;border-bottom:3px solid transparent}
+.menu a:hover{background:var(--dark)}
+.menu a.on{border-bottom-color:var(--gold)}
+.menu a.logoText{color:var(--gold);padding:.8rem 0;margin-right:1rem;font-family:Merriweather,Georgia,serif}
+.menu a.logoText:hover{background:none}
+.hero{display:flex;align-items:center;justify-content:center;gap:2rem;flex-wrap:wrap;background:var(--dark);color:#fff;padding:3rem 1.5rem}
+.hero h1{color:var(--gold);font-size:3rem}
+.hero p{max-width:32rem;font-size:1.1rem}
+.heroLogo{width:140px;height:140px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1rem;margin-bottom:1rem}
+.stat{display:block;background:#fff;border:1px solid var(--line);border-top:5px solid var(--green);border-radius:6px;padding:1rem;text-decoration:none;color:var(--ink)}
+.stat b{display:block;font-family:Merriweather,Georgia,serif;font-size:1.8rem;color:var(--dark)}
+.who{display:flex;align-items:center;gap:.75rem}
+.card form{margin:0}
