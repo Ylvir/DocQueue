@@ -3,8 +3,13 @@
 require 'includes/auth.php'; require 'includes/layout.php';
 require_login();
 $u = user(); $err = '';
-$reasons = rows($conn, "SELECT reason_id, reason_name FROM visit_reasons ORDER BY reason_id");
+$reasons = rows($conn, "SELECT reason_id, reason_name, provider FROM visit_reasons ORDER BY reason_id");
+$providerOf = array_column($reasons, 'provider', 'reason_id');
 $slots = clinic_slots();
+$schedule = [];
+foreach (rows($conn, "SELECT provider, weekday, start_time, end_time FROM provider_schedules ORDER BY weekday") as $r) {
+    $schedule[$r['provider']][(int)$r['weekday']] = ['s' => substr($r['start_time'], 0, 5), 'e' => substr($r['end_time'], 0, 5), 'label' => show_time($r['start_time']) . ' to ' . show_time($r['end_time'])];
+}
 // DELETE: staff can delete any booking, a student can only cancel their own upcoming booking
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete'])) {
     if ($u['role'] === 'admin') {
@@ -20,10 +25,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete'])) {
 }
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $u['role'] === 'student') {
     $date = $_POST['appointment_date'] ?? ''; $rid = (int)($_POST['reason_id'] ?? 0); $time = $_POST['appointment_time'] ?? '';
+    $prov = $providerOf[$rid] ?? null;
+    $win = ($prov && valid_date($date)) ? ($schedule[$prov][(int)date('N', strtotime($date))] ?? null) : null;
     if (!valid_date($date) || $date < date('Y-m-d')) $err = 'Pick a valid date from today onward.';
     elseif (!is_weekday($date)) $err = 'The clinic is closed on weekends.';
     elseif (!isset($slots[$time])) $err = 'Choose a time for your visit.';
-    elseif (!in_array($rid, array_column($reasons, 'reason_id'))) $err = 'Choose a reason for your visit.';
+    elseif (!$prov) $err = 'Choose a reason for your visit.';
+    elseif (!$win) $err = "The $prov is not available on that day.";
+    elseif ($time < $win['s'] || $time >= $win['e']) $err = "The $prov is not available at that time.";
     elseif (count_of($conn, "SELECT COUNT(*) FROM appointments WHERE user_id = ? AND appointment_date = ?", 'is', [$u['id'], $date]) > 0) $err = 'You already have a visit on that day.';
     elseif (count_of($conn, "SELECT COUNT(*) FROM appointments WHERE appointment_date = ? AND appointment_time = ?", 'ss', [$date, $time . ':00']) > 0) $err = 'That time is already booked. Please pick another.';
     else {
@@ -58,11 +67,12 @@ page_start('Appointments'); ?>
 <div class="grid" id="grid"></div>
 <div class="legend"><span><i class="open"></i>Open</span><span><i class="full"></i>Full</span><span><i class="closed"></i>Closed</span><span><i class="mine"></i>Your visit</span></div>
 <p class="hint">Each dot is one of the 10 time slots in a day. A red dot means that time is already booked.</p></div>
-<div><p>Selected date</p><p class="big" id="pickedLabel"></p>
+<div><label for="reason_id">Reason for visit</label><select id="reason_id" name="reason_id"><option value="">Choose...</option>
+<?php foreach ($reasons as $r): ?><option value="<?= $r['reason_id'] ?>"<?= (int)($_POST['reason_id'] ?? 0) === (int)$r['reason_id'] ? ' selected' : '' ?>><?= e($r['reason_name']) ?></option><?php endforeach; ?></select>
+<div class="sched" id="sched"></div>
+<p>Selected date</p><p class="big" id="pickedLabel"></p>
 <input type="hidden" id="appointment_date" name="appointment_date" value="<?= e($_POST['appointment_date'] ?? '') ?>">
 <label for="appointment_time">Time</label><select id="appointment_time" name="appointment_time"></select>
-<label for="reason_id">Reason for visit</label><select id="reason_id" name="reason_id"><option value="">Choose...</option>
-<?php foreach ($reasons as $r): ?><option value="<?= $r['reason_id'] ?>"<?= (int)($_POST['reason_id'] ?? 0) === (int)$r['reason_id'] ? ' selected' : '' ?>><?= e($r['reason_name']) ?></option><?php endforeach; ?></select>
 <p class="error"><?= e($err) ?></p><button class="btn" type="submit">Book this visit</button></div></div></form>
 <?php endif; ?>
 <div class="card"><h3><?= $u['role'] === 'admin' ? 'Upcoming bookings' : 'My appointments' ?></h3>
@@ -73,29 +83,42 @@ page_start('Appointments'); ?>
 <?php if ($u['role'] === 'student'): ?>
 <script>
 const booked = <?= json_encode($booked) ?>, mine = <?= json_encode($mine) ?>, slots = <?= json_encode($slots) ?>;
+const schedule = <?= json_encode($schedule) ?>, providerOf = <?= json_encode($providerOf) ?>;
+const dayNames = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const total = Object.keys(slots).length;
 const today = new Date(); today.setHours(0, 0, 0, 0);
 const dateInput = document.getElementById('appointment_date'), timeSelect = document.getElementById('appointment_time');
 const grid = document.getElementById('grid'), monthTitle = document.getElementById('monthName'), pickedLabel = document.getElementById('pickedLabel');
 const prevBtn = document.getElementById('prevMonth'), nextBtn = document.getElementById('nextMonth');
+const reasonSelect = document.getElementById('reason_id'), schedBox = document.getElementById('sched');
 let picked = dateInput.value, chosenTime = <?= json_encode($_POST['appointment_time'] ?? '') ?>;
+let provider = providerOf[reasonSelect.value] || '';
 let shown = picked ? new Date(picked + 'T00:00:00') : today;
 shown = new Date(shown.getFullYear(), shown.getMonth(), 1);
 const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const windowOf = dt => (schedule[provider] || {})[dt.getDay() || 7] || null;
+const inWindow = (win, k) => !provider || (win && k >= win.s && k < win.e);
 
+function showSchedule() {
+  if (!provider) { schedBox.innerHTML = '<p class="hint">Choose a reason to see when the doctor or dentist is available.</p>'; return; }
+  const s = schedule[provider] || {};
+  const lines = Object.keys(s).map(n => '<div><span>' + dayNames[n] + '</span><span>' + s[n].label + '</span></div>');
+  schedBox.innerHTML = '<b>' + provider + ' availability</b>' + (lines.length ? lines.join('') : '<p class="hint">No schedule has been set yet.</p>');
+}
 function showPicked() {
   pickedLabel.textContent = picked ? new Date(picked + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : 'None yet';
 }
 function fillTimes() {
-  const taken = booked[picked] || [];
+  const taken = booked[picked] || [], win = picked ? windowOf(new Date(picked + 'T00:00:00')) : null;
   let html = '<option value="">' + (picked ? 'Choose...' : 'Pick a date first') + '</option>';
   if (picked) for (const k in slots) {
-    const t = taken.includes(k);
-    html += '<option value="' + k + '"' + (t ? ' disabled' : '') + '>' + slots[k] + (t ? ' (booked)' : '') + '</option>';
+    const t = taken.includes(k), out = !inWindow(win, k);
+    html += '<option value="' + k + '"' + (t || out ? ' disabled' : '') + '>' + slots[k] + (t ? ' (booked)' : out ? ' (unavailable)' : '') + '</option>';
   }
   timeSelect.innerHTML = html;
   timeSelect.disabled = !picked;
-  if (chosenTime && !taken.includes(chosenTime)) timeSelect.value = chosenTime;
+  const opt = [...timeSelect.options].find(o => o.value === chosenTime);
+  if (chosenTime && opt && !opt.disabled) timeSelect.value = chosenTime; else chosenTime = '';
 }
 function draw() {
   const y = shown.getFullYear(), m = shown.getMonth();
@@ -104,16 +127,19 @@ function draw() {
   let html = '<div></div>'.repeat(new Date(y, m, 1).getDay());
   for (let d = 1; d <= new Date(y, m + 1, 0).getDate(); d++) {
     const dt = new Date(y, m, d), key = iso(dt), n = (booked[key] || []).length, dow = dt.getDay();
-    const closed = dow === 0 || dow === 6 || dt < today, own = mine.includes(key), full = n >= total;
-    let cls = 'day', note = (total - n) + ' left';
+    const win = windowOf(dt), taken = booked[key] || [];
+    const free = Object.keys(slots).filter(k => !taken.includes(k) && inWindow(win, k)).length;
+    const closed = dow === 0 || dow === 6 || dt < today, off = !!provider && !win, own = mine.includes(key), full = free === 0;
+    let cls = 'day', note = free + ' left';
     if (closed) { cls += ' closed'; note = 'Closed'; }
+    else if (off) { cls += ' closed'; note = 'No ' + provider.toLowerCase(); }
     else if (full) { cls += ' full'; note = 'Full'; }
     else cls += ' open';
     if (own) { cls += ' mine'; note = 'Yours'; }
     if (key === picked) cls += ' picked';
     let dots = '';
     for (let i = 0; i < total; i++) dots += '<span' + (i < n ? ' class="on"' : '') + '></span>';
-    html += '<button type="button" class="' + cls + '" data-day="' + key + '"' + (closed || full || own ? ' disabled' : '') + '><b>' + d + '</b><span class="dots">' + dots + '</span><small>' + note + '</small></button>';
+    html += '<button type="button" class="' + cls + '" data-day="' + key + '"' + (closed || off || full || own ? ' disabled' : '') + '><b>' + d + '</b><span class="dots">' + dots + '</span><small>' + note + '</small></button>';
   }
   grid.innerHTML = html;
 }
@@ -123,10 +149,15 @@ grid.onclick = e => {
   picked = b.dataset.day; dateInput.value = picked; chosenTime = '';
   showPicked(); fillTimes(); draw();
 };
+reasonSelect.onchange = () => {
+  provider = providerOf[reasonSelect.value] || '';
+  if (picked && provider && !windowOf(new Date(picked + 'T00:00:00'))) { picked = ''; dateInput.value = ''; chosenTime = ''; }
+  showSchedule(); showPicked(); fillTimes(); draw();
+};
 timeSelect.onchange = () => chosenTime = timeSelect.value;
 prevBtn.onclick = () => { shown = new Date(shown.getFullYear(), shown.getMonth() - 1, 1); draw(); };
 nextBtn.onclick = () => { shown = new Date(shown.getFullYear(), shown.getMonth() + 1, 1); draw(); };
-showPicked(); fillTimes(); draw();
+showSchedule(); showPicked(); fillTimes(); draw();
 </script>
 <?php endif; ?>
 <?php page_end();

@@ -6,7 +6,7 @@ $u = user(); $admin = $u['role'] === 'admin'; $err = '';
 $purposes = rows($conn, "SELECT purpose_id, purpose_name FROM certificate_purposes ORDER BY purpose_id");
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($admin && isset($_POST['delete'])) {
-        $s = $conn->prepare("DELETE FROM certificate_requests WHERE request_id = ?");
+        $s = $conn->prepare("DELETE FROM certificate_requests WHERE request_id = ? AND status <> 'Picked up'");
         $s->bind_param('i', $_POST['delete']); $s->execute();
         flash('Request deleted.'); redirect('certificates.php');
     }
@@ -50,7 +50,7 @@ page_start('Certificates'); ?>
 <?php endif; ?>
 <div class="card"><h3><?= $admin ? 'All requests' : 'My requests' ?></h3>
 <?php if ($list): ?><table><tr><?= $admin ? '<th>Student</th>' : '' ?><th>Purpose</th><th>Pickup date</th><th>Status</th><th></th></tr>
-<?php foreach ($list as $c): ?><tr><?= $admin ? '<td>' . e($c['full_name']) . '</td>' : '' ?><td><?= e($c['purpose_name']) ?></td><td><?= date('M j, Y', strtotime($c['pickup_date'])) ?></td><td><?= e($c['status']) ?></td>
-<?php if ($admin): ?><td><?php if ($c['status'] === 'Pending'): ?><form method="post"><input type="hidden" name="ready" value="<?= $c['request_id'] ?>"><button class="btn" type="submit">Mark ready</button></form><?php elseif ($c['status'] === 'Ready for pickup'): ?><form method="post" onsubmit="return confirm('Confirm that this certificate was picked up?')"><input type="hidden" name="done" value="<?= $c['request_id'] ?>"><button class="btn" type="submit">Done</button></form><?php endif; ?><form method="post" onsubmit="return confirm('Delete this request?')"><input type="hidden" name="delete" value="<?= $c['request_id'] ?>"><button class="btn ghost" type="submit">Delete</button></form></td><?php else: ?><td><?php if ($c['status'] === 'Pending'): ?><form method="post" onsubmit="return confirm('Cancel this request?')"><input type="hidden" name="delete" value="<?= $c['request_id'] ?>"><button class="btn ghost" type="submit">Cancel</button></form><?php endif; ?></td><?php endif; ?></tr>
+<?php foreach ($list as $c): ?><tr><?= $admin ? '<td>' . e($c['full_name']) . '</td>' : '' ?><td><?= e($c['purpose_name']) ?></td><td><?= date('M j, Y', strtotime($c['pickup_date'])) ?></td><td><?= e(!$admin && $c['status'] === 'Picked up' ? 'Completed' : $c['status']) ?></td>
+<?php if ($admin): ?><td><?php if ($c['status'] === 'Picked up'): ?><button class="btn" type="button" disabled>Completed</button><?php else: ?><?php if ($c['status'] === 'Pending'): ?><form method="post"><input type="hidden" name="ready" value="<?= $c['request_id'] ?>"><button class="btn" type="submit">Mark ready</button></form><?php elseif ($c['status'] === 'Ready for pickup'): ?><form method="post" onsubmit="return confirm('Confirm that this certificate was picked up?')"><input type="hidden" name="done" value="<?= $c['request_id'] ?>"><button class="btn" type="submit">Done</button></form><?php endif; ?><form method="post" onsubmit="return confirm('Delete this request?')"><input type="hidden" name="delete" value="<?= $c['request_id'] ?>"><button class="btn ghost" type="submit">Delete</button></form><?php endif; ?></td><?php else: ?><td><?php if ($c['status'] === 'Pending'): ?><form method="post" onsubmit="return confirm('Cancel this request?')"><input type="hidden" name="delete" value="<?= $c['request_id'] ?>"><button class="btn ghost" type="submit">Cancel</button></form><?php endif; ?></td><?php endif; ?></tr>
 <?php endforeach; ?></table><?php else: ?><p>No requests yet.</p><?php endif; ?></div></div></section>
 <?php page_end();
